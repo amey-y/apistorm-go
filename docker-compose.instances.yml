@@ -1,0 +1,25 @@
+# Example for several ApiStorm instances side by side. Each has its own data, users and colour:
+#   docker compose -f docker-compose.yml -f docker-compose.instances.yml --profile monitoring up -d
+#
+# To test several versions or hosts of your application, one instance is enough: add them as targets
+# in "Compare & tests". Separate instances are for separate teams or separate data.
+# After adding one here, also add it to monitoring/targets.yml.
+services:
+  apistorm-v2:
+    extends:
+      file: docker-compose.yml
+      service: apistorm
+    ports: !override
+      - "7170:7070"
+      - "7171:7071"
+      - "7200-7210:7100-7110"
+      - "2776:2775"
+    environment:
+      APISTORM_INSTANCE: v2
+      APISTORM_COLOR: seagreen
+    volumes: !override
+      - data-v2:/data
+      - metrics:/metrics
+
+volumes:
+  data-v2:

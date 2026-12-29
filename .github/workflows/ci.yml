@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Formatting
+        run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { os: linux, arch: amd64 }
+          - { os: linux, arch: arm64 }
+          - { os: windows, arch: amd64 }
+          - { os: darwin, arch: arm64 }
+    env:
+      CGO_ENABLED: "0"
+      GOOS: ${{ matrix.os }}
+      GOARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go build -trimpath -ldflags="-s -w" -o apistorm${{ matrix.os == 'windows' && '.exe' || '' }} .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apistorm-${{ matrix.os }}-${{ matrix.arch }}
+          path: apistorm*
+          retention-days: 14
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose --profile monitoring config -q
+      - run: docker compose -f docker-compose.yml -f docker-compose.instances.yml config -q
+      - run: docker build -t apistorm:ci .
+      - name: The image starts and answers
+        run: |
+          docker run -d --name apistorm -p 7070:7070 -e APISTORM_USER=ci -e APISTORM_PASSWORD=only-for-this-job apistorm:ci
+          for i in $(seq 20); do docker exec apistorm apistorm health && exit 0; sleep 0.5; done
+          docker logs apistorm; exit 1

@@ -1,0 +1,5 @@
+# The ApiStorm instances that Prometheus reads. "instance" is the name in the Grafana dashboard.
+- targets: [apistorm:7070]
+  labels: { instance: main }
+# - targets: [apistorm-v2:7070]
+#   labels: { instance: v2 }

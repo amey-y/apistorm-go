@@ -1,0 +1,76 @@
+# docker compose up -d                        ->  http://localhost:7070
+# docker compose --profile monitoring up -d   ->  also Prometheus and Grafana, http://localhost:3000
+#
+# Settings come from the environment or from a file named .env, see .env.example.
+services:
+  apistorm:
+    build: .
+    image: ${APISTORM_IMAGE:-apistorm:2}
+    restart: unless-stopped
+    ports:
+      - "${APISTORM_PORT:-7070}:7070"                      # page and API
+      - "${APISTORM_CB_PORT:-7071}:7071"                   # callbacks: /cb/<bin>/...
+      - "${APISTORM_MOCK_PORTS:-7100-7110}:7100-7110"      # mock servers and more callback ports
+      - "${APISTORM_SMPP_PORT:-2775}:2775"                 # simulated message centre (SMPP)
+    environment:
+      # Without a password one is generated for the user "admin" and shown once: docker compose logs apistorm
+      APISTORM_USER: ${APISTORM_USER:-}
+      APISTORM_PASSWORD: ${APISTORM_PASSWORD:-}
+      APISTORM_INSTANCE: ${APISTORM_INSTANCE:-}             # name shown in the page
+      APISTORM_COLOR: ${APISTORM_COLOR:-}                   # and its colour, for example crimson
+      APISTORM_SECRET_KEY: ${APISTORM_SECRET_KEY:-}         # empty: a key file in the data volume
+      APISTORM_PUBLIC_URL: ${APISTORM_PUBLIC_URL:-}         # address behind a reverse proxy
+      # Scripts can send requests and use CPU time. Turn them off if untrusted people get a login:
+      APISTORM_SCRIPTS: ${APISTORM_SCRIPTS:-on}
+      APISTORM_METRICS_TOKEN_FILE: /metrics/token           # lets Prometheus read /metrics, and nothing else
+      TZ: ${TZ:-UTC}                                        # for schedules
+    volumes:
+      - data:/data
+      - metrics:/metrics
+    # requests to programs on the Docker host: http://host.docker.internal:<port>
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # many users at the same time need many connections
+    ulimits:
+      nofile: 65536
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_KEEP:-30d}
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/targets.yml:/etc/prometheus/targets.yml:ro
+      - metrics:/metrics:ro
+      - prometheus:/prometheus
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    ports:
+      # only this computer reaches it, until GRAFANA_BIND=0.0.0.0 and a password are set
+      - "${GRAFANA_BIND:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/apistorm.json
+      # so that charts can move once a second
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    depends_on: [prometheus]
+
+volumes:
+  data:
+  metrics:
+  prometheus:
+  grafana:

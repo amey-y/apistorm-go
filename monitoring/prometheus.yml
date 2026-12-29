@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: apistorm
+    # ApiStorm writes this token into a shared volume. It opens /metrics and nothing else.
+    authorization:
+      credentials_file: /metrics/token
+    file_sd_configs:
+      - files: [/etc/prometheus/targets.yml]
+        refresh_interval: 30s
